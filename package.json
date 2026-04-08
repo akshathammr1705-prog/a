@@ -1,0 +1,16 @@
+{
+  "name": "smart-route-optimizer",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Smart Route Optimizer - fuel-efficient route finder (Leaflet + OSRM) with a small Express backend.",
+  "type": "module",
+  "scripts": {
+    "dev": "node server.js",
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "dotenv": "^16.6.1",
+    "express": "^4.21.2"
+  }
+}
+

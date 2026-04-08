@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Smart Route Optimizer</title>
+    <meta
+      name="description"
+      content="Find the most fuel-efficient route with multiple alternatives, optional stops, and export/save features."
+    />
+
+    <link rel="preconnect" href="https://tile.openstreetmap.org" />
+    <link rel="preconnect" href="https://unpkg.com" crossorigin />
+
+    <link
+      rel="stylesheet"
+      href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+      integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
+      crossorigin=""
+    />
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+
+  <body>
+    <div class="app">
+      <aside class="panel" aria-label="Route controls">
+        <header class="panel__header">
+          <div class="brand">
+            <div class="brand__mark" aria-hidden="true">SRO</div>
+            <div class="brand__text">
+              <div class="brand__title">Smart Route Optimizer</div>
+              <div class="brand__subtitle">Save fuel. Choose smarter routes.</div>
+            </div>
+          </div>
+          <div class="panel__headerActions">
+            <button
+              id="btnLocate"
+              class="btn btn--ghost"
+              type="button"
+              title="Use your current location as the start point"
+            >
+              Locate
+            </button>
+            <button
+              id="btnSwap"
+              class="btn btn--ghost"
+              type="button"
+              title="Swap start and destination"
+            >
+              Swap
+            </button>
+          </div>
+        </header>
+
+        <section class="panel__content">
+          <form id="routeForm" class="form" autocomplete="off">
+            <div class="field">
+              <label class="label" for="startInput">Starting location</label>
+              <div class="combo">
+                <input
+                  id="startInput"
+                  class="input"
+                  placeholder="e.g. Bengaluru, MG Road"
+                  required
+                />
+                <div id="startSuggestions" class="suggestions" role="listbox"></div>
+              </div>
+            </div>
+
+            <div class="field">
+              <label class="label" for="destInput">Destination</label>
+              <div class="combo">
+                <input
+                  id="destInput"
+                  class="input"
+                  placeholder="e.g. Mysuru Palace"
+                  required
+                />
+                <div id="destSuggestions" class="suggestions" role="listbox"></div>
+              </div>
+            </div>
+
+            <div class="stops">
+              <div class="stops__header">
+                <div class="stops__title">Optional stops</div>
+                <button
+                  id="btnAddStop"
+                  class="btn btn--small btn--ghost"
+                  type="button"
+                  title="Add a stop between start and destination"
+                >
+                  + Add stop
+                </button>
+              </div>
+              <div id="stopsContainer" class="stops__list"></div>
+            </div>
+
+            <div class="grid2">
+              <div class="field">
+                <label class="label" for="vehicleTypeInput">Vehicle type</label>
+                <select
+                  id="vehicleTypeInput"
+                  class="input"
+                  title="Used to prefill fuel efficiency. You can still edit L/100km."
+                >
+                  <option value="car" selected>Car</option>
+                  <option value="bike">Bike</option>
+                  <option value="truck">Truck</option>
+                </select>
+              </div>
+              <div class="field">
+                <label class="label" for="efficiencyInput"
+                  >Fuel efficiency (L/100km)</label
+                >
+                <input
+                  id="efficiencyInput"
+                  class="input"
+                  inputmode="decimal"
+                  value="8"
+                  title="Typical small car: 6–8 L/100km. SUV: 9–12 L/100km."
+                />
+              </div>
+              <div class="field">
+                <label class="label" for="fuelPriceInput"
+                  >Fuel price (optional)</label
+                >
+                <input
+                  id="fuelPriceInput"
+                  class="input"
+                  inputmode="decimal"
+                  placeholder="e.g. 102 (₹/L)"
+                  title="Used to estimate trip fuel cost. Leave blank to hide cost."
+                />
+              </div>
+            </div>
+
+            <div class="actions">
+              <button id="btnOptimize" class="btn btn--primary" type="submit">
+                Optimize route
+              </button>
+              <button
+                id="btnClear"
+                class="btn btn--ghost"
+                type="button"
+                title="Clear routes from the map"
+              >
+                Clear
+              </button>
+            </div>
+
+            <div class="status" aria-live="polite">
+              <div id="statusText" class="status__text">Ready.</div>
+              <div class="status__meta">
+                <span id="providerBadge" class="badge" title="Routing provider"
+                  >OSRM</span
+                >
+                <span id="cacheBadge" class="badge badge--muted" hidden>Cached</span>
+              </div>
+            </div>
+          </form>
+
+          <section class="results" aria-label="Route options">
+            <div class="results__header">
+              <div class="results__title">Route options</div>
+              <div class="results__actions">
+                <button
+                  id="btnSave"
+                  class="btn btn--small btn--ghost"
+                  type="button"
+                  title="Save selected route to this browser"
+                  disabled
+                >
+                  Save
+                </button>
+                <button
+                  id="btnExport"
+                  class="btn btn--small btn--ghost"
+                  type="button"
+                  title="Export selected route as GeoJSON + JSON summary"
+                  disabled
+                >
+                  Export
+                </button>
+              </div>
+            </div>
+
+            <div id="routesList" class="routes"></div>
+
+            <div class="saved">
+              <div class="saved__header">
+                <div class="saved__title">Saved routes</div>
+                <button
+                  id="btnClearSaved"
+                  class="btn btn--small btn--ghost"
+                  type="button"
+                  title="Remove all saved routes"
+                >
+                  Clear saved
+                </button>
+              </div>
+              <div id="savedList" class="saved__list"></div>
+            </div>
+          </section>
+        </section>
+
+        <footer class="panel__footer">
+          <div class="hint">
+            Tip: Click any route card to preview it. The most fuel-efficient route
+            is highlighted in green.
+          </div>
+        </footer>
+      </aside>
+
+      <main class="mapWrap" aria-label="Map">
+        <div id="map" class="map"></div>
+        <div class="mapOverlay">
+          <div class="chip" id="chipSelected" hidden></div>
+        </div>
+      </main>
+    </div>
+
+    <script
+      src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+      integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
+      crossorigin=""
+    ></script>
+    <script src="/app.js" type="module"></script>
+  </body>
+</html>
+
