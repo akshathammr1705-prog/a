@@ -25,10 +25,15 @@ const els = {
 };
 
 const STORAGE_KEY = "sro.savedRoutes.v1";
-const VEHICLE_EFFICIENCY = {
-  car: 7.2,
-  bike: 2.8,
-  truck: 24.0,
+const VEHICLE_CONFIG = {
+  bike: { label: "Bike", usesFuel: true, lPer100km: 3.5, durationFactor: 0.9 },
+  car: { label: "Car", usesFuel: true, lPer100km: 8.0, durationFactor: 1.0 },
+  bus: { label: "Bus", usesFuel: true, lPer100km: 14.0, durationFactor: 1.25 },
+  truck: { label: "Truck", usesFuel: true, lPer100km: 20.0, durationFactor: 1.45 },
+  tractor: { label: "Tractor", usesFuel: true, lPer100km: 12.0, durationFactor: 2.1 },
+  train: { label: "Train", usesFuel: false, speedKmh: 65 },
+  bicycle: { label: "Bicycle", usesFuel: false, speedKmh: 15 },
+  walk: { label: "Walk", usesFuel: false, speedKmh: 5 },
 };
 
 const state = {
@@ -75,10 +80,28 @@ function computeFuelLiters(distanceMeters, lPer100km) {
   return (km * lPer100km) / 100;
 }
 
+function getVehicleKey() {
+  return String(els.vehicleTypeInput?.value || "car");
+}
+
+function getVehicleCfg() {
+  return VEHICLE_CONFIG[getVehicleKey()] || VEHICLE_CONFIG.car;
+}
+
 function getEfficiencyLPer100() {
-  const selectedVehicle = String(els.vehicleTypeInput?.value || "car");
-  const fallback = VEHICLE_EFFICIENCY[selectedVehicle] ?? VEHICLE_EFFICIENCY.car;
+  const cfg = getVehicleCfg();
+  const fallback = cfg.lPer100km ?? VEHICLE_CONFIG.car.lPer100km;
   return Math.max(0.1, toNumberOrNull(els.efficiencyInput.value) ?? fallback);
+}
+
+function estimateDurationSeconds(distanceMeters, baseDurationSeconds) {
+  const cfg = getVehicleCfg();
+  if (cfg.usesFuel) {
+    return Math.max(1, Math.round(baseDurationSeconds * (cfg.durationFactor || 1)));
+  }
+  const km = distanceMeters / 1000;
+  const speed = Math.max(1, Number(cfg.speedKmh || 5));
+  return Math.round((km / speed) * 3600);
 }
 
 function fmtLiters(l) {
@@ -128,6 +151,21 @@ async function apiGet(path, params) {
 function refreshProvider() {
   // Frontend is intentionally keyless and provider-fixed.
   els.providerBadge.textContent = "LEAFLET+OSRM";
+}
+
+function updateFuelFieldsUI() {
+  const cfg = getVehicleCfg();
+  const fuelInputsEnabled = cfg.usesFuel;
+  els.efficiencyInput.disabled = !fuelInputsEnabled;
+  els.fuelPriceInput.disabled = !fuelInputsEnabled;
+
+  if (!fuelInputsEnabled) {
+    els.efficiencyInput.title = `${cfg.label} does not use fuel estimation in this app.`;
+    els.fuelPriceInput.title = `${cfg.label} does not use fuel cost estimation in this app.`;
+  } else {
+    els.efficiencyInput.title = "Fuel efficiency in L/100km.";
+    els.fuelPriceInput.title = "Used to estimate trip fuel cost.";
+  }
 }
 
 function closeSuggestions(box) {
@@ -285,6 +323,7 @@ function renderRoutes(payload) {
 
   const lPer100 = getEfficiencyLPer100();
   const price = toNumberOrNull(els.fuelPriceInput.value);
+  const vehicle = getVehicleCfg();
 
   const routes = payload.routes || [];
   if (!routes.length) {
@@ -293,9 +332,13 @@ function renderRoutes(payload) {
   }
 
   const withFuel = routes.map((r, idx) => {
-    const liters = computeFuelLiters(r.distanceMeters, lPer100);
-    const cost = Number.isFinite(price) ? liters * price : null;
-    return { ...r, idx, liters, cost };
+    const durationSeconds = estimateDurationSeconds(r.distanceMeters, r.durationSeconds);
+    const liters = vehicle.usesFuel ? computeFuelLiters(r.distanceMeters, lPer100) : null;
+    const cost =
+      vehicle.usesFuel && Number.isFinite(price) && Number.isFinite(liters)
+        ? liters * price
+        : null;
+    return { ...r, idx, liters, cost, adjustedDurationSeconds: durationSeconds };
   });
 
   // Best route = minimum fuel (same as minimum distance when L/100km is constant)
@@ -326,10 +369,43 @@ function renderRoutes(payload) {
   const cards = routes
     .map((r, idx) => {
       const liters = computeFuelLiters(r.distanceMeters, lPer100);
-      const cost = Number.isFinite(price) ? liters * price : null;
+      const adjustedDurationSeconds = estimateDurationSeconds(
+        r.distanceMeters,
+        r.durationSeconds
+      );
+      const litersForRoute = vehicle.usesFuel
+        ? computeFuelLiters(r.distanceMeters, lPer100)
+        : null;
+      const cost =
+        vehicle.usesFuel && Number.isFinite(price) && Number.isFinite(litersForRoute)
+          ? litersForRoute * price
+          : null;
       const isBest = idx === bestIdx;
       const isSelected = idx === state.selectedRouteIndex;
       const costStr = cost === null ? "" : ` • Cost ~ ${fmtMoney(cost)}`;
+      const fuelBlock = vehicle.usesFuel
+        ? `
+            <div class="kv" title="Fuel consumption estimate">
+              <div class="kv__k">Fuel</div>
+              <div class="kv__v">${fmtLiters(litersForRoute)}</div>
+            </div>
+            <div class="kv" title="Fuel cost estimate (optional)">
+              <div class="kv__k">Notes</div>
+              <div class="kv__v">${
+                cost === null ? "Add fuel price for cost" : `Cost ~ ${fmtMoney(cost)}`
+              }</div>
+            </div>
+          `
+        : `
+            <div class="kv" title="Mode information">
+              <div class="kv__k">Mode</div>
+              <div class="kv__v">${escapeHtml(vehicle.label)}</div>
+            </div>
+            <div class="kv" title="Fuel note">
+              <div class="kv__k">Fuel</div>
+              <div class="kv__v">Not applicable</div>
+            </div>
+          `;
       return `
         <div class="routeCard ${isBest ? "routeCard--best" : ""} ${
           isSelected ? "routeCard--selected" : ""
@@ -346,21 +422,18 @@ function renderRoutes(payload) {
             </div>
             <div class="kv" title="Estimated drive time">
               <div class="kv__k">Time</div>
-              <div class="kv__v">${fmtDuration(r.durationSeconds)}</div>
+              <div class="kv__v">${fmtDuration(adjustedDurationSeconds)}</div>
             </div>
-            <div class="kv" title="Fuel consumption estimate">
-              <div class="kv__k">Fuel</div>
-              <div class="kv__v">${fmtLiters(liters)}</div>
-            </div>
-            <div class="kv" title="Fuel cost estimate (optional)">
-              <div class="kv__k">Notes</div>
-              <div class="kv__v">${
-                cost === null ? "Add fuel price for cost" : `Cost ~ ${fmtMoney(cost)}`
-              }</div>
-            </div>
+            ${fuelBlock}
           </div>
           <div style="margin-top:8px;font-size:11px;color:rgba(255,255,255,0.65)">
-            Efficiency used: ${lPer100.toFixed(1)} L/100km${costStr}
+            ${
+              vehicle.usesFuel
+                ? `Vehicle: ${escapeHtml(vehicle.label)} • Efficiency used: ${lPer100.toFixed(
+                    1
+                  )} L/100km${costStr}`
+                : `Vehicle: ${escapeHtml(vehicle.label)} • Fuel/cost not applicable`
+            }
           </div>
         </div>
       `;
@@ -383,10 +456,18 @@ function updateSelectedChip() {
   const r = state.lastRoutesPayload.routes[idx];
   if (!r) return;
   const lPer100 = getEfficiencyLPer100();
-  const liters = computeFuelLiters(r.distanceMeters, lPer100);
-  els.chipSelected.textContent = `Selected: Route ${idx + 1} • ${fmtKm(
-    r.distanceMeters
-  )} • ${fmtLiters(liters)}`;
+  const vehicle = getVehicleCfg();
+  const adjustedDurationSeconds = estimateDurationSeconds(r.distanceMeters, r.durationSeconds);
+  if (vehicle.usesFuel) {
+    const liters = computeFuelLiters(r.distanceMeters, lPer100);
+    els.chipSelected.textContent = `Selected: Route ${idx + 1} • ${fmtKm(
+      r.distanceMeters
+    )} • ${fmtDuration(adjustedDurationSeconds)} • ${fmtLiters(liters)}`;
+  } else {
+    els.chipSelected.textContent = `Selected: Route ${idx + 1} • ${fmtKm(
+      r.distanceMeters
+    )} • ${fmtDuration(adjustedDurationSeconds)} • ${vehicle.label}`;
+  }
   els.chipSelected.hidden = false;
 }
 
@@ -639,7 +720,8 @@ function saveSelected() {
   if (!r) return;
 
   const lPer100 = getEfficiencyLPer100();
-  const liters = computeFuelLiters(r.distanceMeters, lPer100);
+  const vehicle = getVehicleCfg();
+  const liters = vehicle.usesFuel ? computeFuelLiters(r.distanceMeters, lPer100) : null;
   const name = `${els.startInput.value.trim()} → ${els.destInput.value.trim()}`;
 
   const item = {
@@ -649,12 +731,12 @@ function saveSelected() {
     distance: fmtKm(r.distanceMeters),
     distanceMeters: r.distanceMeters,
     durationSeconds: r.durationSeconds,
-    fuel: fmtLiters(liters),
+    fuel: vehicle.usesFuel ? fmtLiters(liters) : "Not applicable",
     routeIndex: idx,
     geometry: r.geometry,
     waypoints: payload.waypoints,
-    efficiencyLPer100km: lPer100,
-    vehicleType: String(els.vehicleTypeInput?.value || "car"),
+    efficiencyLPer100km: vehicle.usesFuel ? lPer100 : null,
+    vehicleType: getVehicleKey(),
   };
   state.saved.push(item);
   persistSaved();
@@ -670,17 +752,20 @@ function exportSelected() {
   if (!r) return;
 
   const lPer100 = getEfficiencyLPer100();
-  const liters = computeFuelLiters(r.distanceMeters, lPer100);
+  const vehicle = getVehicleCfg();
+  const liters = vehicle.usesFuel ? computeFuelLiters(r.distanceMeters, lPer100) : null;
+  const adjustedDurationSeconds = estimateDurationSeconds(r.distanceMeters, r.durationSeconds);
 
   const summary = {
     exportedAt: new Date().toISOString(),
     name: `${els.startInput.value.trim()} → ${els.destInput.value.trim()}`.slice(0, 180),
     routeIndex: idx,
     distanceMeters: r.distanceMeters,
-    durationSeconds: r.durationSeconds,
+    durationSeconds: adjustedDurationSeconds,
     fuelEstimate: {
-      vehicleType: String(els.vehicleTypeInput?.value || "car"),
-      efficiencyLPer100km: lPer100,
+      vehicleType: getVehicleKey(),
+      efficiencyLPer100km: vehicle.usesFuel ? lPer100 : null,
+      applies: vehicle.usesFuel,
       liters,
     },
     waypoints: payload.waypoints,
@@ -695,7 +780,7 @@ function exportSelected() {
           name: summary.name,
           routeIndex: idx,
           distanceMeters: r.distanceMeters,
-          durationSeconds: r.durationSeconds,
+          durationSeconds: adjustedDurationSeconds,
           liters,
         },
         geometry: r.geometry,
@@ -805,17 +890,20 @@ async function init() {
     setStatus("Updated fuel estimates.");
   }, 250);
   els.vehicleTypeInput.addEventListener("change", () => {
-    const vehicle = String(els.vehicleTypeInput.value || "car");
-    const suggested = VEHICLE_EFFICIENCY[vehicle] ?? VEHICLE_EFFICIENCY.car;
-    els.efficiencyInput.value = String(suggested);
+    const cfg = getVehicleCfg();
+    if (cfg.usesFuel) {
+      els.efficiencyInput.value = String(cfg.lPer100km ?? VEHICLE_CONFIG.car.lPer100km);
+    }
+    updateFuelFieldsUI();
     refreshFuel();
   });
   els.efficiencyInput.addEventListener("input", refreshFuel);
   els.fuelPriceInput.addEventListener("input", refreshFuel);
 
   if (!toNumberOrNull(els.efficiencyInput.value)) {
-    els.efficiencyInput.value = String(VEHICLE_EFFICIENCY.car);
+    els.efficiencyInput.value = String(VEHICLE_CONFIG.car.lPer100km);
   }
+  updateFuelFieldsUI();
   setStatus("Ready.");
 }
 
