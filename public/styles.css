@@ -152,6 +152,19 @@ body {
   box-shadow: none;
 }
 
+/* Keep select/options readable in dark theme */
+select.input {
+  background-color: #1f2937;
+  color: white;
+  position: relative;
+  z-index: 40;
+}
+
+select.input option {
+  background-color: #1f2937;
+  color: white;
+}
+
 .input::placeholder {
   color: rgba(255, 255, 255, 0.45);
 }

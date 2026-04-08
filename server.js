@@ -166,7 +166,7 @@ app.get("/api/route", async (req, res) => {
     const url =
       "https://router.project-osrm.org/route/v1/driving/" +
       coordStr +
-      "?alternatives=true&overview=full&geometries=geojson&steps=false";
+      "?alternatives=true&overview=full&geometries=geojson";
 
     const key = `route:${url}`;
     const cached = cacheGet(key);

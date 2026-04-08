@@ -35,6 +35,7 @@ const VEHICLE_CONFIG = {
   bicycle: { label: "Bicycle", usesFuel: false, speedKmh: 15 },
   walk: { label: "Walk", usesFuel: false, speedKmh: 5 },
 };
+const ALT_ROUTE_COLORS = ["#3b82f6", "#8b5cf6", "#06b6d4", "#f59e0b", "#ef4444"];
 
 const state = {
   map: null,
@@ -328,6 +329,8 @@ function renderRoutes(payload) {
   const routes = payload.routes || [];
   if (!routes.length) {
     setStatus("No routes found.");
+    els.routesList.innerHTML =
+      '<div class="routeCard"><div class="routeCard__title">No routes found</div><div style="margin-top:8px;font-size:12px;color:rgba(255,255,255,0.7)">Try changing start, destination, or stops.</div></div>';
     return;
   }
 
@@ -353,8 +356,9 @@ function renderRoutes(payload) {
     const r = routes[i];
     const coords = (r.geometry?.coordinates || []).map(([lon, lat]) => [lat, lon]);
     const isBest = i === bestIdx;
+    const altColor = ALT_ROUTE_COLORS[i % ALT_ROUTE_COLORS.length];
     const poly = L.polyline(coords, {
-      color: isBest ? "#22c55e" : "#3b82f6",
+      color: isBest ? "#22c55e" : altColor,
       weight: isBest ? 7 : 5,
       opacity: isBest ? 0.95 : 0.8,
       lineCap: "round",
@@ -480,8 +484,9 @@ function selectRoute(idx) {
     const layer = state.routeLayers[i];
     const isBest = i === state.bestRouteIndex;
     const isSel = i === idx;
+    const altColor = ALT_ROUTE_COLORS[i % ALT_ROUTE_COLORS.length];
     layer.setStyle({
-      color: isSel ? "#60a5fa" : isBest ? "#22c55e" : "#3b82f6",
+      color: isSel ? "#60a5fa" : isBest ? "#22c55e" : altColor,
       weight: isSel ? 8 : isBest ? 7 : 5,
       opacity: isSel ? 0.95 : isBest ? 0.95 : 0.8,
     });
